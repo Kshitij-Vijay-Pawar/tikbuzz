@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import { Header } from "@/components/Header"
 import { Footer } from "@/components/Footer"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -10,8 +10,11 @@ import { Separator } from "@/components/ui/separator"
 import { CheckCircle, Download, Share2, Calendar, Clock, MapPin, Ticket, Mail, Smartphone, Home } from "lucide-react"
 import Link from "next/link"
 import { useBooking } from "@/context/BookingContext"
+import { useAuth } from "@/context/AuthContext"
 import { formatPrice } from "@/lib/utils"
 import { notFound } from "next/navigation"
+import jsPDF from "jspdf"
+import { toPng } from "html-to-image"
 
 interface ConfirmationClientProps {
   bookingId: string
@@ -19,11 +22,13 @@ interface ConfirmationClientProps {
 
 export function ConfirmationClient({ bookingId }: ConfirmationClientProps) {
   const { state, dispatch } = useBooking()
+  const { user } = useAuth()
+  const [userName, setUserName] = useState(user?.name || "")
+  const [isGeneratingTicket, setIsGeneratingTicket] = useState(false)
 
   // Redirect if no booking data
   useEffect(() => {
     if (!state.bookingId || state.bookingId !== bookingId) {
-      // In a real app, you might fetch booking data from an API here
       if (!state.selectedMovie || !state.selectedShowtime || state.selectedSeats.length === 0) {
         notFound()
       }
@@ -55,13 +60,39 @@ export function ConfirmationClient({ bookingId }: ConfirmationClientProps) {
     dispatch({ type: "RESET_BOOKING" })
   }
 
-  const handleDownloadTicket = () => {
-    // In a real app, this would generate and download a PDF ticket
-    alert("Ticket download feature would be implemented here")
+  const handleDownloadTicket = async () => {
+    if (!userName.trim()) {
+      alert("Please enter your name for the ticket.")
+      return
+    }
+
+    setIsGeneratingTicket(true)
+    try {
+      const ticketElement = document.getElementById("ticket-container")
+      if (!ticketElement) return
+
+      const imgData = await toPng(ticketElement, {
+        cacheBust: true,
+        pixelRatio: 2,
+        backgroundColor: "#ffffff",
+      })
+
+      const pdf = new jsPDF("p", "mm", "a4")
+
+      const pdfWidth = pdf.internal.pageSize.getWidth()
+      const pdfHeight = (ticketElement.offsetHeight * pdfWidth) / ticketElement.offsetWidth
+
+      pdf.addImage(imgData, "PNG", 0, 0, pdfWidth, pdfHeight)
+      pdf.save(`TickBuzz_Ticket_${bookingId}.pdf`)
+    } catch (error) {
+      console.error("Error generating PDF:", error)
+      alert("Failed to generate ticket. Please try again.")
+    } finally {
+      setIsGeneratingTicket(false)
+    }
   }
 
   const handleShareBooking = () => {
-    // In a real app, this would open share options
     if (navigator.share) {
       navigator.share({
         title: `TickBuzz - ${state.selectedMovie.title}`,
@@ -69,7 +100,6 @@ export function ConfirmationClient({ bookingId }: ConfirmationClientProps) {
         url: window.location.href,
       })
     } else {
-      // Fallback for browsers that don't support Web Share API
       navigator.clipboard.writeText(window.location.href)
       alert("Booking link copied to clipboard!")
     }
@@ -165,6 +195,118 @@ export function ConfirmationClient({ bookingId }: ConfirmationClientProps) {
                 </CardContent>
               </Card>
 
+              {/* Enter Name for Ticket */}
+              <Card className="border-border/50">
+                <CardHeader>
+                  <CardTitle>Ticket Personalization</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-4">
+                    <div className="space-y-2">
+                      <label htmlFor="name" className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                        Enter your name to generate the ticket
+                      </label>
+                      <input
+                        type="text"
+                        id="name"
+                        value={userName}
+                        onChange={(e) => setUserName(e.target.value)}
+                        placeholder="John Doe"
+                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                      />
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Hidden Ticket Container for PDF */}
+              <div style={{ position: "absolute", top: "-9999px", left: "-9999px" }}>
+                <div id="ticket-container" className="bg-white text-black w-[800px] p-8 border-2 border-dashed border-gray-300 rounded-xl font-sans">
+                  {/* Ticket Header */}
+                  <div className="flex justify-between items-center border-b-2 border-black pb-6 mb-6">
+                    <div className="flex items-center space-x-4">
+                      <div className="h-12 w-12 rounded-lg bg-red-600 flex items-center justify-center">
+                        <span className="text-white font-bold text-xl">TB</span>
+                      </div>
+                      <h1 className="text-3xl font-bold tracking-tighter">TickBuzz</h1>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-sm text-gray-500 uppercase tracking-widest">Booking ID</p>
+                      <p className="font-mono text-xl font-bold">{bookingId}</p>
+                    </div>
+                  </div>
+
+                  {/* Main Ticket Content */}
+                  <div className="flex gap-8 mb-8">
+                    {/* Movie Poster */}
+                    <div className="w-1/3">
+                      <img
+                        src={state.selectedMovie.poster || "/placeholder.svg"}
+                        alt={state.selectedMovie.title}
+                        className="w-full rounded-lg shadow-lg border border-gray-200"
+                        crossOrigin="anonymous"
+                      />
+                    </div>
+
+                    {/* Movie Details */}
+                    <div className="w-2/3 flex flex-col justify-between py-2">
+                      <div>
+                        <h2 className="text-4xl font-extrabold mb-2 leading-tight text-gray-900">{state.selectedMovie.title}</h2>
+                        <span className="inline-block bg-gray-200 text-gray-800 px-3 py-1 rounded-full text-sm font-semibold mb-6">
+                          {state.selectedMovie.genre.join(", ")} • {state.selectedMovie.duration} mins
+                        </span>
+
+                        <div className="grid grid-cols-2 gap-y-6 gap-x-8">
+                          <div>
+                            <p className="text-sm text-gray-500 uppercase tracking-wide mb-1 flex items-center gap-2"><MapPin size={16} /> Theater</p>
+                            <p className="font-bold text-lg text-gray-900">{state.selectedTheater.name}</p>
+                            <p className="text-sm text-gray-600 truncate">{state.selectedTheater.location}</p>
+                          </div>
+
+                          <div>
+                            <p className="text-sm text-gray-500 uppercase tracking-wide mb-1 flex items-center gap-2"><Ticket size={16} /> Seats ({state.selectedSeats.length})</p>
+                            <p className="font-bold text-xl text-red-600">
+                              {state.selectedSeats.map((seat) => `${seat.row}${seat.number}`).join(", ")}
+                            </p>
+                          </div>
+
+                          <div>
+                            <p className="text-sm text-gray-500 uppercase tracking-wide mb-1 flex items-center gap-2"><Calendar size={16} /> Date</p>
+                            <p className="font-bold text-lg text-gray-900">{formatDate(state.selectedShowtime.date)}</p>
+                          </div>
+
+                          <div>
+                            <p className="text-sm text-gray-500 uppercase tracking-wide mb-1 flex items-center gap-2"><Clock size={16} /> Time</p>
+                            <p className="font-bold text-lg text-gray-900">{formatTime(state.selectedShowtime.time)}</p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Ticket Footer / User Details */}
+                  <div className="border-t-2 border-dashed border-gray-300 pt-6 mt-6 flex justify-between items-end">
+                    <div>
+                      <p className="text-sm text-gray-500 uppercase tracking-wide mb-1">Ticket Holder</p>
+                      <p className="font-bold text-2xl text-gray-900">{userName || "Guest"}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-sm text-gray-500 uppercase tracking-wide mb-1">Total Paid</p>
+                      <p className="font-bold text-3xl text-gray-900">{formatPrice(state.totalPrice)}</p>
+                    </div>
+                  </div>
+
+                  {/* Decorative Barcode placeholder */}
+                  <div className="mt-8 flex justify-center opacity-60">
+                    <div className="h-16 w-full flex justify-between gap-1 overflow-hidden" aria-hidden="true">
+                      {Array.from({ length: 150 }).map((_, i) => (
+                        <div key={i} className="bg-black h-full" style={{ width: `${Math.max(1, Math.random() * 6)}px` }}></div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               {/* Important Information */}
               <Card className="border-border/50">
                 <CardHeader>
@@ -223,7 +365,7 @@ export function ConfirmationClient({ bookingId }: ConfirmationClientProps) {
                             Seat {seat.row}
                             {seat.number}
                           </span>
-                  <span className="text-foreground">{formatPrice(seat.price)}</span>
+                          <span className="text-foreground">{formatPrice(seat.price)}</span>
                         </div>
                       ))}
                     </div>
@@ -239,9 +381,9 @@ export function ConfirmationClient({ bookingId }: ConfirmationClientProps) {
 
                 {/* Action Buttons */}
                 <div className="space-y-3">
-                  <Button onClick={handleDownloadTicket} className="w-full bg-red-600 hover:bg-red-700">
+                  <Button onClick={handleDownloadTicket} disabled={isGeneratingTicket} className="w-full bg-red-600 hover:bg-red-700">
                     <Download className="h-4 w-4 mr-2" />
-                    Download Tickets
+                    {isGeneratingTicket ? "Generating PDF..." : "Download Tickets"}
                   </Button>
 
                   <Button onClick={handleShareBooking} variant="outline" className="w-full bg-transparent">

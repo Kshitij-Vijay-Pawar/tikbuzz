@@ -76,7 +76,7 @@ export default function MoviesPage() {
     <div className="min-h-screen flex flex-col bg-background">
       <Header />
       <main className="flex-1">
-        <div className="container max-w-screen-2xl px-4 py-8">
+        <div className="container max-w-screen-2xl px-4 py-8 mx-auto">
           {/* Page Header */}
           <div className="mb-8">
             <h1 className="text-3xl font-bold text-foreground mb-2">All Movies</h1>
